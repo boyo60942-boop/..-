@@ -1,0 +1,155 @@
+import time
+import requests
+
+# =======================
+# المفاتيح مباشرة هنا
+# =======================
+GEMINI_API_KEY = "AIzaSyCkFOqIVII-ABFbZEvu7L1IX3lEvTu8u9o"
+TELEGRAM_BOT_TOKEN = "8296578831:AAEf_oXt12MIYs4qayjlYJGpfKAIRxFNXcE"
+TELEGRAM_CHAT_ID = "1020027515"
+FB_PAGE_ID = "2191814398016155"
+FB_PAGE_ACCESS_TOKEN = "fcff3bdf7565c7545e9c5688a3152adc"
+
+GOOGLE_API_KEY = "AIzaSyBbzy2kZPh2Bq42deOUu3mAmB0K1TjoLVw"
+GOOGLE_CX = "a0ed757526cc2451d"
+
+POST_INTERVAL = 120 * 60  # 120 دقيقة = ساعتين
+IMAGES_PER_PRODUCT = 3    # عدد الصور لكل منتج
+
+# =======================
+# المنتجات
+# =======================
+products = [
+    "منتج ترند للبنات",
+    "جهاز استخدام يومي",
+    "اكسسوار موضة جديد"
+]
+
+# =======================
+# 1) البحث عن الصور عبر Google
+# =======================
+def google_image_search(query, count=3):
+    url = "https://www.googleapis.com/customsearch/v1"
+    params = {
+        "q": query,
+        "key": GOOGLE_API_KEY,
+        "cx": GOOGLE_CX,
+        "searchType": "image",
+        "num": count
+    }
+    try:
+        res = requests.get(url, params=params).json()
+        images = []
+        if "items" in res:
+            for item in res["items"][:count]:
+                images.append(item["link"])
+        return images
+    except Exception as e:
+        print("❌ خطأ أثناء البحث في Google:", e)
+        return []
+
+# =======================
+# 2) توليد وصف المنتج عبر Gemini
+# =======================
+def generate_description(product_name):
+    url = "https://gemini.api.google.com/v1/responses"
+    headers = {
+        "Authorization": f"Bearer {GEMINI_API_KEY}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "model": "gemini-1.5-turbo",
+        "prompt": f"اكتب وصف بيع جذاب لمنتج: {product_name}. اجعله قصيراً وواضحاً يصف كل الصور."
+    }
+    try:
+        res = requests.post(url, headers=headers, json=payload).json()
+        return res["candidates"][0]["content"][0]["text"]
+    except:
+        return "وصف غير متاح حالياً."
+
+# =======================
+# 3) إرسال إلى Telegram
+# =======================
+def send_to_telegram(caption, image_urls):
+    for img_url in image_urls:
+        try:
+            img_data = requests.get(img_url).content
+            url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
+            files = {"photo": img_data}
+            data = {"chat_id": TELEGRAM_CHAT_ID, "caption": caption}
+            requests.post(url, files=files, data=data)
+        except Exception as e:
+            print("❌ خطأ في إرسال Telegram:", e)
+
+# =======================
+# 4) إرسال إلى Facebook
+# =======================
+def send_to_facebook(caption, image_urls):
+    for img_url in image_urls:
+        try:
+            url = f"https://graph.facebook.com/{FB_PAGE_ID}/photos"
+            data = {
+                "url": img_url,
+                "caption": caption,
+                "access_token": FB_PAGE_ACCESS_TOKEN
+            }
+            res = requests.post(url, data=data)
+            if res.status_code != 200:
+                print("❌ خطأ Facebook:", res.text)
+        except Exception as e:
+            print("❌ خطأ في إرسال Facebook:", e)
+
+# =======================
+# 5) Loop التشغيل
+# =======================
+def main_loop():
+    print("🚀 تم تشغيل النظام...")
+    while True:
+        for product in products:
+            try:
+                print(f"\n🔍 نبحث عن صور للمنتج: {product}")
+                images = google_image_search(product, IMAGES_PER_PRODUCT)
+
+                if not images:
+                    print("❌ لم نجد صور")
+                    continue
+
+                print("✍️ توليد وصف المنتج")
+                desc = generate_description(product)
+
+                print("📤 إرسال إلى Telegram وFacebook")
+                send_to_telegram(desc, images)
+                send_to_facebook(desc, images)
+
+                print(f"⏳ ننتظر {POST_INTERVAL//60} دقيقة قبل البوست التالي...")
+                time.sleep(POST_INTERVAL)
+
+            except Exception as e:
+                print("🔥 خطأ:", e)
+
+if __name__ == "__main__":
+    main_loop()
+name: Run Bot Every 2 Hours
+on:
+  schedule:
+    - cron: "0 */2 * * *"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: 3.x
+      - name: Install dependencies
+        run: pip install requests
+      - name: Run main.py
+        run: python main.py
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+
